@@ -1,0 +1,1568 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>스마트 출결 키오스크</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Pretendard / Inter Font -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css" />
+    <!-- FontAwesome 6 CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Pretendard Variable"', 'Pretendard', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'Roboto', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        /* 터치 키패드 버튼 피드백 */
+        .keypad-btn {
+            transition: transform 0.08s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .keypad-btn:active {
+            transform: scale(0.93);
+        }
+        /* 오류 흔들림 애니메이션 */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            15%, 45%, 75% { transform: translateX(-10px); }
+            30%, 60%, 90% { transform: translateX(10px); }
+        }
+        .animate-shake {
+            animation: shake 0.45s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        /* 팝업 모달 등장 */
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.92); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+        .animate-pop {
+            animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* 선택 입력 허용 */
+        input, textarea, select {
+            user-select: text;
+        }
+        /* 스크롤바 스타일 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased">
+
+    <!-- ===================================================== -->
+    <!-- 상단 헤더 (메인 키오스크 화면용) -->
+    <!-- ===================================================== -->
+    <header id="kioskHeader" class="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3">
+            <!-- 왼쪽: 로고 & 제목 & 실시간 시계 -->
+            <div class="flex items-center gap-3 sm:gap-5 min-w-0">
+                <div class="flex items-center gap-2.5 shrink-0">
+                    <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-200">
+                        <i class="fa-solid fa-graduation-cap text-lg sm:text-xl"></i>
+                    </div>
+                    <div class="hidden sm:block">
+                        <h1 class="font-extrabold text-lg text-slate-900 leading-tight tracking-tight">스마트 출결 키오스크</h1>
+                        <p class="text-[11px] font-semibold text-indigo-600">학원 / 학교 등하원 관리</p>
+                    </div>
+                </div>
+                <div class="hidden sm:block w-px h-8 bg-slate-200"></div>
+                <div class="flex flex-col leading-tight">
+                    <span id="liveDate" class="text-[11px] sm:text-xs font-semibold text-slate-500 truncate"></span>
+                    <span id="liveClock" class="text-lg sm:text-2xl font-black text-slate-900 tabular-nums tracking-tight">00:00:00</span>
+                </div>
+            </div>
+
+            <!-- 오른쪽 상단: 알림음 ON/OFF & 설정 버튼 -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button id="soundToggleBtn" onclick="toggleSound()" title="알림음 켜기/끄기"
+                    class="h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-colors">
+                    <i id="soundIcon" class="fa-solid fa-volume-high text-indigo-600"></i>
+                    <span id="soundLabel" class="hidden md:inline">알림음 ON</span>
+                </button>
+                <button onclick="openSettingsAuthModal()"
+                    class="h-10 sm:h-11 px-3.5 sm:px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-sm transition-colors">
+                    <i class="fa-solid fa-gear"></i>
+                    <span>설정</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===================================================== -->
+    <!-- 1. 메인 화면 (등하원 체크 키오스크) -->
+    <!-- ===================================================== -->
+    <main id="kioskView" class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 lg:gap-10">
+
+        <!-- 중앙: 번호 표시창 & 대형 터치 키패드 -->
+        <section class="w-full max-w-md bg-white rounded-3xl p-5 sm:p-7 shadow-xl shadow-slate-300/50 border border-slate-200/80 space-y-5">
+            <div class="text-center space-y-1">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">
+                    <i class="fa-solid fa-circle-info"></i> 학생 번호 4자리 입력 후 등원 또는 하원 선택
+                </span>
+                <p class="text-xs text-slate-400 pt-1">물리 키보드 숫자키 · Backspace · ESC 지원</p>
+            </div>
+
+            <!-- 4자리 학생 번호 표시창 -->
+            <div id="pinDisplayWrap" class="space-y-2">
+                <div id="pinBoxes" class="flex items-center justify-center gap-3 sm:gap-4">
+                    <div class="pin-box w-14 h-16 sm:w-16 sm:h-20 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-center justify-center text-3xl sm:text-4xl font-black text-slate-800 transition-all"></div>
+                    <div class="pin-box w-14 h-16 sm:w-16 sm:h-20 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-center justify-center text-3xl sm:text-4xl font-black text-slate-800 transition-all"></div>
+                    <div class="pin-box w-14 h-16 sm:w-16 sm:h-20 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-center justify-center text-3xl sm:text-4xl font-black text-slate-800 transition-all"></div>
+                    <div class="pin-box w-14 h-16 sm:w-16 sm:h-20 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-center justify-center text-3xl sm:text-4xl font-black text-slate-800 transition-all"></div>
+                </div>
+                <p id="kioskErrorMsg" class="min-h-[20px] text-xs sm:text-sm font-bold text-rose-600 text-center"></p>
+            </div>
+
+            <!-- 등원 / 하원 선택 버튼 -->
+            <div class="grid grid-cols-2 gap-3">
+                <button id="checkInBtn" onclick="processCheckInOut('in')" disabled
+                    class="h-14 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-extrabold text-lg shadow-md transition-colors">
+                    <i class="fa-solid fa-right-to-bracket mr-2"></i>등원
+                </button>
+                <button id="checkOutBtn" onclick="processCheckInOut('out')" disabled
+                    class="h-14 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-extrabold text-lg shadow-md transition-colors">
+                    <i class="fa-solid fa-right-from-bracket mr-2"></i>하원
+                </button>
+            </div>
+
+            <!-- 대형 터치 키패드 -->
+            <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+                <button onclick="pressPin('1')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">1</button>
+                <button onclick="pressPin('2')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">2</button>
+                <button onclick="pressPin('3')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">3</button>
+                <button onclick="pressPin('4')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">4</button>
+                <button onclick="pressPin('5')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">5</button>
+                <button onclick="pressPin('6')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">6</button>
+                <button onclick="pressPin('7')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">7</button>
+                <button onclick="pressPin('8')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">8</button>
+                <button onclick="pressPin('9')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">9</button>
+                <button onclick="clearPin()" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-lg sm:text-xl font-black text-rose-600 shadow-sm" title="전체 지우기">C</button>
+                <button onclick="pressPin('0')" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-2xl sm:text-3xl font-extrabold text-slate-800 shadow-sm">0</button>
+                <button onclick="backspacePin()" class="keypad-btn h-16 sm:h-18 py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xl sm:text-2xl font-bold text-slate-700 shadow-sm" title="한 글자 지우기">
+                    <i class="fa-solid fa-delete-left"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- 우측 / 하단: 최근 등하원 기록 (최대 5건) & 테스트 안내 -->
+        <aside class="w-full max-w-md lg:w-80 space-y-4">
+            <!-- 오늘 현황 미니 요약 -->
+            <div class="bg-white/90 rounded-3xl p-5 border border-slate-200/80 shadow-lg shadow-slate-200/50">
+                <h2 class="text-xs font-extrabold text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                    <i class="fa-solid fa-chart-simple text-indigo-600"></i> 오늘 실시간 요약
+                </h2>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-blue-50 rounded-2xl py-3 px-2 border border-blue-100">
+                        <div id="miniIn" class="text-2xl font-black text-blue-700">0</div>
+                        <div class="text-[11px] font-bold text-blue-600/80">등원중</div>
+                    </div>
+                    <div class="bg-emerald-50 rounded-2xl py-3 px-2 border border-emerald-100">
+                        <div id="miniOut" class="text-2xl font-black text-emerald-700">0</div>
+                        <div class="text-[11px] font-bold text-emerald-600/80">하원 완료</div>
+                    </div>
+                    <div class="bg-slate-100 rounded-2xl py-3 px-2 border border-slate-200">
+                        <div id="miniNone" class="text-2xl font-black text-slate-700">0</div>
+                        <div class="text-[11px] font-bold text-slate-500">미등원</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 최근 등하원 기록 (최대 5건) -->
+            <div class="bg-white/90 rounded-3xl p-5 border border-slate-200/80 shadow-lg shadow-slate-200/50">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-clock-rotate-left text-indigo-600"></i>
+                        최근 등하원 기록
+                    </h2>
+                    <span class="text-[11px] font-semibold text-slate-400">최대 5건</span>
+                </div>
+                <div id="recentLogsList" class="space-y-2">
+                    <!-- JS 렌더링 -->
+                </div>
+            </div>
+
+            <!-- 빠른 안내 -->
+            <div class="bg-indigo-50/80 rounded-2xl p-4 border border-indigo-100 text-xs text-indigo-800 space-y-1">
+                <p class="font-bold flex items-center gap-1.5"><i class="fa-solid fa-lightbulb text-amber-500"></i> 이용 안내</p>
+                <p class="text-indigo-700/90">• 기본 학생 번호: <strong>1001 ~ 1005</strong></p>
+                <p class="text-indigo-700/90">• 등원 후 <strong>1분(60초)</strong> 이내에는 하원 불가</p>
+                <p class="text-indigo-700/90">• 설정 기본 비밀번호: <strong>1234</strong></p>
+            </div>
+        </aside>
+    </main>
+
+    <!-- ===================================================== -->
+    <!-- 2. 설정 화면 (전체 오버레이 뷰 전환, 4개 탭) -->
+    <!-- ===================================================== -->
+    <section id="settingsView" class="hidden fixed inset-0 z-40 bg-slate-100 flex flex-col overflow-hidden">
+        <!-- 설정 상단 바 -->
+        <header class="bg-white border-b border-slate-200 shrink-0 shadow-sm">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                        <i class="fa-solid fa-gear"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-extrabold text-base sm:text-lg text-slate-900 leading-tight">관리자 설정</h2>
+                        <p class="text-[11px] text-slate-500 hidden sm:block">출결 명단 조회 · 학생 관리 · 비밀번호 · 백업</p>
+                    </div>
+                </div>
+                <button onclick="closeSettingsView()"
+                    class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm transition-colors">
+                    <i class="fa-solid fa-arrow-left"></i>
+                    <span>메인으로 돌아가기</span>
+                </button>
+            </div>
+
+            <!-- 4개 탭 네비게이션 -->
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto pb-0">
+                <button id="tabBtnAttendance" onclick="switchSettingsTab('attendance')" class="settings-tab shrink-0 px-4 py-3 text-sm font-bold border-b-2 border-indigo-600 text-indigo-600 flex items-center gap-2 transition-colors">
+                    <i class="fa-solid fa-clipboard-list"></i> 출결 명단
+                </button>
+                <button id="tabBtnStudents" onclick="switchSettingsTab('students')" class="settings-tab shrink-0 px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition-colors">
+                    <i class="fa-solid fa-users"></i> 학생 관리
+                </button>
+                <button id="tabBtnPassword" onclick="switchSettingsTab('password')" class="settings-tab shrink-0 px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition-colors">
+                    <i class="fa-solid fa-lock"></i> 비밀번호 변경
+                </button>
+                <button id="tabBtnBackup" onclick="switchSettingsTab('backup')" class="settings-tab shrink-0 px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition-colors">
+                    <i class="fa-solid fa-database"></i> 백업 / 초기화
+                </button>
+            </div>
+        </header>
+
+        <!-- 설정 본문 영역 (스크롤 가능) -->
+        <div class="flex-1 overflow-y-auto">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+
+                <!-- ---------------------------------------- -->
+                <!-- 탭 1: [출결 명단] -->
+                <!-- ---------------------------------------- -->
+                <div id="panelAttendance" class="space-y-5">
+                    <!-- 날짜 선택기 & CSV -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm self-start">
+                            <button onclick="shiftStatusDate(-1)" class="w-9 h-9 rounded-lg hover:bg-slate-100 text-slate-600 flex items-center justify-center" title="이전 날짜">
+                                <i class="fa-solid fa-chevron-left"></i>
+                            </button>
+                            <input type="date" id="statusDatePicker" class="px-2 py-1 text-sm font-bold text-slate-800 focus:outline-none cursor-pointer">
+                            <button onclick="shiftStatusDate(1)" class="w-9 h-9 rounded-lg hover:bg-slate-100 text-slate-600 flex items-center justify-center" title="다음 날짜">
+                                <i class="fa-solid fa-chevron-right"></i>
+                            </button>
+                            <div class="w-px h-5 bg-slate-200 mx-1"></div>
+                            <button onclick="goTodayStatusDate()" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold">오늘</button>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <div class="relative flex-1 sm:w-64">
+                                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                                <input type="text" id="statusSearchInput" oninput="renderAttendanceTab()" placeholder="이름 또는 번호 검색..."
+                                    class="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 shadow-sm">
+                            </div>
+                            <button onclick="exportAttendanceCsv()"
+                                class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl shadow-sm flex items-center gap-2 shrink-0 transition-colors">
+                                <i class="fa-solid fa-file-csv"></i>
+                                <span class="hidden sm:inline">CSV 내보내기</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 요약 카드 4종 -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
+                            <div class="flex items-center justify-between text-slate-500 mb-1.5">
+                                <span class="text-xs font-bold">전체 학생</span>
+                                <i class="fa-solid fa-users text-slate-400"></i>
+                            </div>
+                            <div id="statTotal" class="text-3xl font-black text-slate-900">0</div>
+                        </div>
+                        <div class="bg-blue-50 rounded-2xl p-4 sm:p-5 border border-blue-200/80 shadow-sm">
+                            <div class="flex items-center justify-between text-blue-700 mb-1.5">
+                                <span class="text-xs font-bold">등원중</span>
+                                <i class="fa-solid fa-right-to-bracket text-blue-500"></i>
+                            </div>
+                            <div id="statIn" class="text-3xl font-black text-blue-700">0</div>
+                        </div>
+                        <div class="bg-emerald-50 rounded-2xl p-4 sm:p-5 border border-emerald-200/80 shadow-sm">
+                            <div class="flex items-center justify-between text-emerald-700 mb-1.5">
+                                <span class="text-xs font-bold">하원 완료</span>
+                                <i class="fa-solid fa-circle-check text-emerald-500"></i>
+                            </div>
+                            <div id="statOut" class="text-3xl font-black text-emerald-700">0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
+                            <div class="flex items-center justify-between text-slate-500 mb-1.5">
+                                <span class="text-xs font-bold">미등원</span>
+                                <i class="fa-solid fa-circle-minus text-slate-400"></i>
+                            </div>
+                            <div id="statNone" class="text-3xl font-black text-slate-600">0</div>
+                        </div>
+                    </div>
+
+                    <!-- 출결 명단 테이블 -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-500">
+                                        <th class="py-3.5 px-4 sm:px-6 w-28">번호</th>
+                                        <th class="py-3.5 px-4">이름</th>
+                                        <th class="py-3.5 px-4">소속 / 반</th>
+                                        <th class="py-3.5 px-4 text-center">등원 시간</th>
+                                        <th class="py-3.5 px-4 text-center">하원 시간</th>
+                                        <th class="py-3.5 px-4 text-center w-32">상태</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="attendanceTableBody" class="divide-y divide-slate-100 text-sm">
+                                    <!-- JS 렌더링 -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="attendanceEmpty" class="hidden py-12 text-center text-slate-400 text-sm">검색 조건에 맞는 학생이 없습니다.</div>
+                    </div>
+                </div>
+
+                <!-- ---------------------------------------- -->
+                <!-- 탭 2: [학생 관리] -->
+                <!-- ---------------------------------------- -->
+                <div id="panelStudents" class="hidden space-y-6">
+                    <!-- 학생 등록 폼 -->
+                    <div class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm">
+                        <h3 class="text-base font-extrabold text-slate-900 mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-user-plus text-indigo-600"></i> 새 학생 등록
+                        </h3>
+                        <form id="registerForm" onsubmit="handleRegisterStudent(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">학생 번호 (4자리) <span class="text-rose-500">*</span></label>
+                                <div class="flex gap-1.5">
+                                    <input type="text" id="regCode" maxlength="4" inputmode="numeric" required placeholder="예: 1006"
+                                        class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                                    <button type="button" onclick="generateRandomCode('regCode')" title="랜덤 번호 생성"
+                                        class="px-3 py-2.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 rounded-xl text-xs font-bold shrink-0 transition-colors">
+                                        랜덤
+                                    </button>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">이름 <span class="text-rose-500">*</span></label>
+                                <input type="text" id="regName" required placeholder="예: 홍길동"
+                                    class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">소속 / 반 <span class="text-rose-500">*</span></label>
+                                <input type="text" id="regGroup" required placeholder="예: 초등 5학년 A반"
+                                    class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">보호자 연락처 (선택)</label>
+                                <input type="tel" id="regPhone" placeholder="예: 010-1234-5678"
+                                    class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <button type="submit" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-plus"></i> 학생 등록
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- 등록된 학생 목록 -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="p-4 sm:px-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <h3 class="text-base font-extrabold text-slate-900">등록된 학생 (<span id="studentTotalCount">0</span>명)</h3>
+                            <div class="relative w-full sm:w-64">
+                                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                                <input type="text" id="studentSearchInput" oninput="renderStudentsTab()" placeholder="이름, 번호, 반 검색..."
+                                    class="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-500">
+                                        <th class="py-3 px-4 sm:px-6 w-28">번호</th>
+                                        <th class="py-3 px-4">이름</th>
+                                        <th class="py-3 px-4">소속 / 반</th>
+                                        <th class="py-3 px-4">보호자 연락처</th>
+                                        <th class="py-3 px-4 text-center w-28">관리</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="studentsTableBody" class="divide-y divide-slate-100 text-sm">
+                                    <!-- JS 렌더링 -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ---------------------------------------- -->
+                <!-- 탭 3: [비밀번호 변경] -->
+                <!-- ---------------------------------------- -->
+                <div id="panelPassword" class="hidden">
+                    <div class="max-w-md mx-auto bg-white rounded-2xl p-6 sm:p-7 border border-slate-200 shadow-sm">
+                        <div class="flex items-center gap-3 mb-5">
+                            <div class="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">
+                                <i class="fa-solid fa-shield-halved"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-base font-extrabold text-slate-900">설정 비밀번호 변경</h3>
+                                <p class="text-xs text-slate-500">4~8자리 숫자 사용을 권장합니다.</p>
+                            </div>
+                        </div>
+                        <form id="passwordChangeForm" onsubmit="handleChangePassword(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">현재 비밀번호</label>
+                                <input type="password" id="pwCurrent" required inputmode="numeric" placeholder="현재 비밀번호 입력"
+                                    class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">새 비밀번호</label>
+                                <input type="password" id="pwNew" required minlength="4" maxlength="8" inputmode="numeric" placeholder="새 비밀번호 (4~8자리)"
+                                    class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1.5">새 비밀번호 확인</label>
+                                <input type="password" id="pwConfirm" required minlength="4" maxlength="8" inputmode="numeric" placeholder="새 비밀번호 다시 입력"
+                                    class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <button type="submit" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-sm transition-colors">
+                                비밀번호 저장
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- ---------------------------------------- -->
+                <!-- 탭 4: [백업 / 초기화] -->
+                <!-- ---------------------------------------- -->
+                <div id="panelBackup" class="hidden space-y-5 max-w-2xl mx-auto">
+                    <!-- 백업 및 복원 -->
+                    <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+                        <div>
+                            <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                                <i class="fa-solid fa-floppy-disk text-indigo-600"></i> 데이터 백업 및 복원
+                            </h3>
+                            <p class="text-xs text-slate-500 mt-1">모든 학생 명단과 날짜별 출결 기록을 JSON 파일로 저장하거나 불러올 수 있습니다.</p>
+                        </div>
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <button onclick="exportBackupJson()" class="flex-1 py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors">
+                                <i class="fa-solid fa-download"></i> JSON 백업 다운로드
+                            </button>
+                            <label class="flex-1 py-3 px-4 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                                <i class="fa-solid fa-upload"></i> JSON 파일 불러오기
+                                <input type="file" accept=".json" onchange="importBackupJson(event)" class="hidden">
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 초기화 -->
+                    <div class="bg-white rounded-2xl p-6 border border-rose-200 shadow-sm space-y-4">
+                        <div>
+                            <h3 class="text-base font-extrabold text-rose-700 flex items-center gap-2">
+                                <i class="fa-solid fa-triangle-exclamation"></i> 데이터 초기화
+                            </h3>
+                            <p class="text-xs text-slate-500 mt-1">초기화된 데이터는 복구할 수 없으니 필요시 먼저 JSON 백업을 받아두세요.</p>
+                        </div>
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <button onclick="confirmResetToday()" class="flex-1 py-3 px-4 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors">
+                                <i class="fa-solid fa-broom"></i> 오늘 출결 기록만 초기화
+                            </button>
+                            <button onclick="confirmResetAll()" class="flex-1 py-3 px-4 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors">
+                                <i class="fa-solid fa-trash"></i> 전체 데이터 초기화
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================================================== -->
+    <!-- 모달: 설정 진입 비밀번호 확인 -->
+    <!-- ===================================================== -->
+    <div id="authModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div id="authModalCard" class="bg-white rounded-3xl shadow-2xl w-full max-w-xs p-6 text-center animate-pop">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                    <i class="fa-solid fa-lock text-indigo-600"></i> 설정 비밀번호
+                </h3>
+                <button onclick="closeAuthModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form onsubmit="submitAuthPassword(event)" class="space-y-3">
+                <input type="password" id="authPasswordInput" maxlength="8" inputmode="numeric" autocomplete="off" placeholder="비밀번호 입력 (기본 1234)"
+                    class="w-full px-4 py-3 text-center text-xl font-black tracking-widest border-2 border-slate-200 rounded-2xl focus:outline-none focus:border-indigo-600 bg-slate-50">
+                <p id="authErrorMsg" class="min-h-[18px] text-xs font-bold text-rose-600"></p>
+                <!-- 간편 숫자 키패드 -->
+                <div class="grid grid-cols-3 gap-2">
+                    <button type="button" onclick="appendAuthDigit('1')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">1</button>
+                    <button type="button" onclick="appendAuthDigit('2')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">2</button>
+                    <button type="button" onclick="appendAuthDigit('3')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">3</button>
+                    <button type="button" onclick="appendAuthDigit('4')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">4</button>
+                    <button type="button" onclick="appendAuthDigit('5')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">5</button>
+                    <button type="button" onclick="appendAuthDigit('6')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">6</button>
+                    <button type="button" onclick="appendAuthDigit('7')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">7</button>
+                    <button type="button" onclick="appendAuthDigit('8')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">8</button>
+                    <button type="button" onclick="appendAuthDigit('9')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">9</button>
+                    <button type="button" onclick="clearAuthInput()" class="keypad-btn py-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 font-bold text-rose-600">C</button>
+                    <button type="button" onclick="appendAuthDigit('0')" class="keypad-btn py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 font-bold text-lg">0</button>
+                    <button type="button" onclick="backspaceAuthInput()" class="keypad-btn py-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 font-bold text-slate-700"><i class="fa-solid fa-delete-left"></i></button>
+                </div>
+                <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition-colors">
+                    확인
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- 모달: 키오스크 등/하원 처리 피드백 -->
+    <!-- ===================================================== -->
+    <div id="resultModal" onclick="dismissResultModal()" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 text-center animate-pop border border-slate-100">
+            <div id="resultIconWrap" class="w-20 h-20 rounded-full mx-auto mb-5 flex items-center justify-center text-4xl">
+                <i id="resultIcon"></i>
+            </div>
+            <h3 id="resultTitle" class="text-2xl sm:text-3xl font-black text-slate-900 mb-2"></h3>
+            <p id="resultMessage" class="text-base font-medium text-slate-600 mb-4 leading-relaxed"></p>
+            <div id="resultBadge" class="inline-block px-4 py-1.5 rounded-full bg-slate-100 text-slate-700 text-sm font-bold tabular-nums mb-5"></div>
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div id="resultProgressBar" class="h-full w-full transition-all ease-linear"></div>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-3">화면을 터치하면 즉시 닫힙니다.</p>
+        </div>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- 모달: 학생 정보 수정 -->
+    <!-- ===================================================== -->
+    <div id="editStudentModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 animate-pop">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-extrabold text-slate-900">학생 정보 수정</h3>
+                <button onclick="closeEditStudentModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form onsubmit="handleUpdateStudent(event)" class="space-y-4">
+                <input type="hidden" id="editOriginalCode">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">학생 번호 (4자리)</label>
+                    <input type="text" id="editCode" maxlength="4" inputmode="numeric" required
+                        class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">이름</label>
+                    <input type="text" id="editName" required
+                        class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">소속 / 반</label>
+                    <input type="text" id="editGroup" required
+                        class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">보호자 연락처</label>
+                    <input type="tel" id="editPhone"
+                        class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeEditStudentModal()" class="px-4 py-2.5 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
+                    <button type="submit" class="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl">저장</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- 모달: 공통 확인 대화상자 -->
+    <!-- ===================================================== -->
+    <div id="confirmModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center animate-pop">
+            <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3 text-xl">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 id="confirmTitle" class="text-lg font-extrabold text-slate-900 mb-1">확인</h3>
+            <p id="confirmMessage" class="text-sm text-slate-500 mb-6"></p>
+            <div class="flex gap-2">
+                <button onclick="closeConfirmModal()" class="flex-1 py-2.5 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
+                <button id="confirmExecuteBtn" class="flex-1 py-2.5 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl">실행</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 토스트 알림 -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-slate-900 text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold flex items-center gap-2 opacity-0 pointer-events-none transition-all duration-300 translate-y-2">
+        <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
+        <span id="toastMsg">처리되었습니다.</span>
+    </div>
+
+    <script>
+        /* =========================================================
+           상수 & 상태 변수
+        ========================================================= */
+        const KEYS = {
+            STUDENTS: 'smart_kiosk_students_v2',
+            ATTENDANCE: 'smart_kiosk_attendance_v2',
+            LOGS: 'smart_kiosk_logs_v2',
+            SOUND: 'smart_kiosk_sound_v2',
+            PASSWORD: 'smart_kiosk_password_v2'
+        };
+
+        const DEFAULT_STUDENTS = [
+            { code: '1001', name: '김민준', group: '초등 4학년 A반', phone: '010-1234-5678' },
+            { code: '1002', name: '이서연', group: '초등 5학년 A반', phone: '010-2345-6789' },
+            { code: '1003', name: '박도윤', group: '중등 1학년 B반', phone: '010-3456-7890' },
+            { code: '1004', name: '최지우', group: '중등 2학년 A반', phone: '010-4567-8901' },
+            { code: '1005', name: '정하은', group: '고등 1학년 S반', phone: '010-5678-9012' }
+        ];
+
+        const ONE_MINUTE_MS = 60000;
+
+        let students = [];
+        let attendance = {}; // { 'YYYY-MM-DD': { '1001': { checkIn, checkInTs, checkOut, checkOutTs } } }
+        let recentLogs = []; // [{ date, code, name, type: 'in'|'out', time }]
+        let soundEnabled = true;
+        let adminPassword = '1234';
+
+        let pin = '';
+        let isKioskLocked = false;
+        let statusDate = getTodayStr();
+        let resultTimer = null;
+        let confirmCallback = null;
+
+        /* =========================================================
+           유틸리티 함수
+        ========================================================= */
+        function getTodayStr() {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function getTimeStr() {
+            const d = new Date();
+            return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+        }
+
+        function toShortTime(timeStr) {
+            return timeStr ? timeStr.slice(0, 5) : '--:--';
+        }
+
+        function formatDateKo(dateStr) {
+            const d = new Date(dateStr + 'T00:00:00');
+            const days = ['일', '월', '화', '수', '목', '금', '토'];
+            return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${days[d.getDay()]})`;
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function downloadFile(content, filename, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        /* =========================================================
+           Web Audio API 알림음
+        ========================================================= */
+        let audioCtx = null;
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const now = audioCtx.currentTime;
+
+                if (type === 'key') {
+                    beep(880, now, 0.035, 'sine', 0.05);
+                } else if (type === 'in') {
+                    // 밝은 상승 2음 (등원)
+                    beep(523.25, now, 0.12, 'sine', 0.16);
+                    beep(659.25, now + 0.11, 0.22, 'sine', 0.16);
+                    beep(783.99, now + 0.22, 0.25, 'sine', 0.14);
+                } else if (type === 'out') {
+                    // 부드러운 확인음 (하원)
+                    beep(659.25, now, 0.14, 'sine', 0.15);
+                    beep(523.25, now + 0.13, 0.26, 'sine', 0.15);
+                } else if (type === 'error') {
+                    // 낮은 경고음 (오류 / 1분 차단 / 중복)
+                    beep(210, now, 0.16, 'triangle', 0.2);
+                    beep(165, now + 0.15, 0.22, 'triangle', 0.2);
+                }
+            } catch (e) {
+                console.warn('Audio error:', e);
+            }
+        }
+
+        function beep(freq, start, dur, type = 'sine', vol = 0.15) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, start);
+            gain.gain.setValueAtTime(vol, start);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(start);
+            osc.stop(start + dur);
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            localStorage.setItem(KEYS.SOUND, JSON.stringify(soundEnabled));
+            updateSoundUI();
+            showToast(soundEnabled ? '알림음이 켜졌습니다.' : '알림음이 꺼졌습니다.');
+        }
+
+        function updateSoundUI() {
+            const icon = document.getElementById('soundIcon');
+            const label = document.getElementById('soundLabel');
+            if (soundEnabled) {
+                icon.className = 'fa-solid fa-volume-high text-indigo-600';
+                label.textContent = '알림음 ON';
+            } else {
+                icon.className = 'fa-solid fa-volume-xmark text-slate-400';
+                label.textContent = '알림음 OFF';
+            }
+        }
+
+        /* =========================================================
+           localStorage 로드 & 저장
+        ========================================================= */
+        function loadAllData() {
+            try {
+                const s = localStorage.getItem(KEYS.STUDENTS);
+                const a = localStorage.getItem(KEYS.ATTENDANCE);
+                const l = localStorage.getItem(KEYS.LOGS);
+                const snd = localStorage.getItem(KEYS.SOUND);
+                const pw = localStorage.getItem(KEYS.PASSWORD);
+
+                students = s ? JSON.parse(s) : [...DEFAULT_STUDENTS];
+                if (!s) saveStudents();
+
+                attendance = a ? JSON.parse(a) : {};
+                recentLogs = l ? JSON.parse(l) : [];
+                if (snd !== null) soundEnabled = JSON.parse(snd);
+                adminPassword = pw || '1234';
+                if (!pw) localStorage.setItem(KEYS.PASSWORD, adminPassword);
+            } catch (e) {
+                students = [...DEFAULT_STUDENTS];
+                attendance = {};
+                recentLogs = [];
+                adminPassword = '1234';
+            }
+            updateSoundUI();
+        }
+
+        function saveStudents() { localStorage.setItem(KEYS.STUDENTS, JSON.stringify(students)); }
+        function saveAttendance() { localStorage.setItem(KEYS.ATTENDANCE, JSON.stringify(attendance)); }
+        function saveLogs() { localStorage.setItem(KEYS.LOGS, JSON.stringify(recentLogs)); }
+
+        /* =========================================================
+           토스트 알림
+        ========================================================= */
+        let toastTimer = null;
+        function showToast(msg, isError = false) {
+            const el = document.getElementById('toast');
+            const icon = document.getElementById('toastIcon');
+            document.getElementById('toastMsg').textContent = msg;
+            icon.className = isError
+                ? 'fa-solid fa-circle-xmark text-rose-400'
+                : 'fa-solid fa-circle-check text-emerald-400';
+            el.classList.remove('opacity-0', 'translate-y-2', 'pointer-events-none');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'translate-y-2', 'pointer-events-none');
+            }, 2500);
+        }
+
+        /* =========================================================
+           실시간 시계
+        ========================================================= */
+        function updateClock() {
+            document.getElementById('liveDate').textContent = formatDateKo(getTodayStr());
+            document.getElementById('liveClock').textContent = getTimeStr();
+        }
+
+        /* =========================================================
+           메인 키오스크 로직 (4자리 자동 등/하원 & 1분 차단 & 중복 방지)
+        ========================================================= */
+        function updatePinUI() {
+            const boxes = document.querySelectorAll('.pin-box');
+            boxes.forEach((box, idx) => {
+                if (idx < pin.length) {
+                    box.textContent = pin[idx];
+                    box.className = 'pin-box w-14 h-16 sm:w-16 sm:h-20 rounded-2xl border-2 border-indigo-600 bg-indigo-50 flex items-center justify-center text-3xl sm:text-4xl font-black text-indigo-700 transition-all shadow-sm';
+                } else {
+                    box.textContent = '';
+                    box.className = 'pin-box w-14 h-16 sm:w-16 sm:h-20 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-center justify-center text-3xl sm:text-4xl font-black text-slate-800 transition-all';
+                }
+            });
+        }
+
+        function updateAttendanceButtons() {
+            const ready = pin.length === 4 && !isKioskLocked;
+            document.getElementById('checkInBtn').disabled = !ready;
+            document.getElementById('checkOutBtn').disabled = !ready;
+        }
+
+        function pressPin(digit) {
+            if (isKioskLocked || pin.length >= 4) return;
+            playSound('key');
+            document.getElementById('kioskErrorMsg').textContent = '';
+            pin += digit;
+            updatePinUI();
+            updateAttendanceButtons();
+        }
+
+        function backspacePin() {
+            if (isKioskLocked || pin.length === 0) return;
+            pin = pin.slice(0, -1);
+            document.getElementById('kioskErrorMsg').textContent = '';
+            updatePinUI();
+            updateAttendanceButtons();
+        }
+
+        function clearPin() {
+            if (isKioskLocked) return;
+            pin = '';
+            document.getElementById('kioskErrorMsg').textContent = '';
+            updatePinUI();
+            updateAttendanceButtons();
+        }
+
+        function shakePinBox(message) {
+            document.getElementById('kioskErrorMsg').textContent = message;
+            const wrap = document.getElementById('pinBoxes');
+            wrap.classList.remove('animate-shake');
+            void wrap.offsetWidth;
+            wrap.classList.add('animate-shake');
+            setTimeout(() => wrap.classList.remove('animate-shake'), 480);
+        }
+
+        function processCheckInOut(mode) {
+            if (pin.length !== 4 || isKioskLocked) return;
+
+            const student = students.find(s => s.code === pin);
+
+            // 등록되지 않은 학생 번호
+            if (!student) {
+                playSound('error');
+                isKioskLocked = true;
+                updateAttendanceButtons();
+                shakePinBox('등록되지 않은 학생 번호입니다.');
+                setTimeout(() => {
+                    pin = '';
+                    updatePinUI();
+                    updateAttendanceButtons();
+                    isKioskLocked = false;
+                }, 900);
+                return;
+            }
+
+            const today = getTodayStr();
+            const nowTime = getTimeStr();
+            const nowTs = Date.now();
+
+            if (!attendance[today]) attendance[today] = {};
+            const rec = attendance[today][student.code] || null;
+
+            // 등원 버튼을 선택한 경우
+            if (mode === 'in') {
+                if (rec && rec.checkIn) {
+                    playSound('error');
+                    shakePinBox(rec.checkOut ? '이미 하원 완료된 학생입니다.' : '이미 등원 처리된 학생입니다.');
+                    showResultModal({
+                        type: 'warn',
+                        title: rec.checkOut ? '이미 하원 완료' : '이미 등원 완료',
+                        html: rec.checkOut
+                            ? `오늘 등원 및 하원이 모두 완료되었습니다.`
+                            : `이미 등원 처리되었습니다.<br><span class="text-sm text-slate-500">(등원 ${toShortTime(rec.checkIn)})</span>`,
+                        badge: `${escapeHtml(student.name)} (${student.code})`
+                    });
+                    return;
+                }
+
+                attendance[today][student.code] = {
+                    checkIn: nowTime,
+                    checkInTs: nowTs,
+                    checkOut: null,
+                    checkOutTs: null
+                };
+                saveAttendance();
+                pushRecentLog(today, student, 'in', nowTime);
+                renderKioskSummaryAndLogs();
+                playSound('in');
+                showResultModal({
+                    type: 'in',
+                    title: '등원 완료!',
+                    html: `<strong class="text-slate-900">${escapeHtml(student.name)}</strong> 학생, 반갑습니다.<br>정상적으로 등원 처리되었습니다.`,
+                    badge: `등원 시각 ${nowTime}`
+                });
+                return;
+            }
+
+            // 하원 버튼을 선택한 경우
+            if (!rec || !rec.checkIn) {
+                playSound('error');
+                shakePinBox('등원 기록이 없어 하원 처리할 수 없습니다.');
+                showResultModal({
+                    type: 'warn',
+                    title: '등원 기록 없음',
+                    html: `먼저 등원 처리를 해주세요.`,
+                    badge: `${escapeHtml(student.name)} (${student.code})`
+                });
+                return;
+            }
+
+            if (rec.checkOut) {
+                playSound('error');
+                shakePinBox('이미 하원 완료된 학생입니다.');
+                showResultModal({
+                    type: 'warn',
+                    title: '이미 하원 완료',
+                    html: `이미 하원 완료되었습니다<br><span class="text-sm text-slate-500">(등원 ${toShortTime(rec.checkIn)} / 하원 ${toShortTime(rec.checkOut)})</span>`,
+                    badge: `${escapeHtml(student.name)} (${student.code})`
+                });
+                return;
+            }
+
+            const elapsedMs = nowTs - (rec.checkInTs || 0);
+            if (elapsedMs < ONE_MINUTE_MS) {
+                const remainSec = Math.ceil((ONE_MINUTE_MS - elapsedMs) / 1000);
+                playSound('error');
+                shakePinBox(`등원 후 1분 내에는 하원할 수 없습니다 (${remainSec}초 후 가능)`);
+                showResultModal({
+                    type: 'warn',
+                    title: '잠시 후 하원 가능',
+                    html: `등원 후 1분 내에는 하원할 수 없습니다<br><strong class="text-amber-600">(${remainSec}초 후 가능)</strong>`,
+                    badge: `등원 시각 ${rec.checkIn}`
+                });
+                return;
+            }
+
+            rec.checkOut = nowTime;
+            rec.checkOutTs = nowTs;
+            attendance[today][student.code] = rec;
+            saveAttendance();
+            pushRecentLog(today, student, 'out', nowTime);
+            renderKioskSummaryAndLogs();
+            playSound('out');
+            showResultModal({
+                type: 'out',
+                title: '하원 완료!',
+                html: `<strong class="text-slate-900">${escapeHtml(student.name)}</strong> 학생, 오늘도 수고했어요.<br>조심히 들어가세요!`,
+                badge: `하원 시각 ${nowTime}`
+            });
+        }
+
+        function pushRecentLog(date, student, type, time) {
+            recentLogs.unshift({
+                date,
+                code: student.code,
+                name: student.name,
+                type,
+                time
+            });
+            if (recentLogs.length > 30) recentLogs = recentLogs.slice(0, 30);
+            saveLogs();
+        }
+
+        function showResultModal({ type, title, html, badge }) {
+            isKioskLocked = true;
+            const modal = document.getElementById('resultModal');
+            const iconWrap = document.getElementById('resultIconWrap');
+            const icon = document.getElementById('resultIcon');
+            const bar = document.getElementById('resultProgressBar');
+
+            if (type === 'in') {
+                iconWrap.className = 'w-20 h-20 rounded-full mx-auto mb-5 flex items-center justify-center text-4xl bg-blue-100 text-blue-600';
+                icon.className = 'fa-solid fa-right-to-bracket';
+                bar.className = 'h-full bg-blue-600 w-full transition-all ease-linear';
+            } else if (type === 'out') {
+                iconWrap.className = 'w-20 h-20 rounded-full mx-auto mb-5 flex items-center justify-center text-4xl bg-emerald-100 text-emerald-600';
+                icon.className = 'fa-solid fa-circle-check';
+                bar.className = 'h-full bg-emerald-600 w-full transition-all ease-linear';
+            } else {
+                iconWrap.className = 'w-20 h-20 rounded-full mx-auto mb-5 flex items-center justify-center text-4xl bg-amber-100 text-amber-600';
+                icon.className = 'fa-solid fa-triangle-exclamation';
+                bar.className = 'h-full bg-amber-500 w-full transition-all ease-linear';
+            }
+
+            document.getElementById('resultTitle').textContent = title;
+            document.getElementById('resultMessage').innerHTML = html;
+            document.getElementById('resultBadge').textContent = badge;
+            modal.classList.remove('hidden');
+
+            bar.style.transitionDuration = '0ms';
+            bar.style.width = '100%';
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    bar.style.transitionDuration = '2400ms';
+                    bar.style.width = '0%';
+                });
+            });
+
+            clearTimeout(resultTimer);
+            resultTimer = setTimeout(dismissResultModal, 2400);
+        }
+
+        function dismissResultModal() {
+            clearTimeout(resultTimer);
+            document.getElementById('resultModal').classList.add('hidden');
+            pin = '';
+            updatePinUI();
+            document.getElementById('kioskErrorMsg').textContent = '';
+            isKioskLocked = false;
+        }
+
+        function renderKioskSummaryAndLogs() {
+            const today = getTodayStr();
+            const dayRec = attendance[today] || {};
+            let inCnt = 0, outCnt = 0, noneCnt = 0;
+
+            students.forEach(s => {
+                const r = dayRec[s.code];
+                if (r && r.checkOut) outCnt++;
+                else if (r && r.checkIn) inCnt++;
+                else noneCnt++;
+            });
+
+            document.getElementById('miniIn').textContent = inCnt;
+            document.getElementById('miniOut').textContent = outCnt;
+            document.getElementById('miniNone').textContent = noneCnt;
+
+            const list = recentLogs.filter(l => l.date === today).slice(0, 5);
+            const container = document.getElementById('recentLogsList');
+            if (list.length === 0) {
+                container.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">오늘 아직 등하원 기록이 없습니다.</p>';
+                return;
+            }
+            container.innerHTML = list.map(l => {
+                const isIn = l.type === 'in';
+                const badgeCls = isIn ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700';
+                return `
+                    <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="px-2 py-0.5 rounded-md font-bold shrink-0 ${badgeCls}">${isIn ? '등원' : '하원'}</span>
+                            <span class="font-bold text-slate-800 truncate">${escapeHtml(l.name)}</span>
+                            <span class="text-slate-400 shrink-0">${l.code}</span>
+                        </div>
+                        <span class="font-semibold text-slate-500 tabular-nums shrink-0">${l.time}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /* =========================================================
+           물리 키보드 이벤트 (메인 화면 전용)
+        ========================================================= */
+        window.addEventListener('keydown', (e) => {
+            // 설정 화면 또는 입력창 포커스 시 키오스크 단축키 무시
+            const isSettingsOpen = !document.getElementById('settingsView').classList.contains('hidden');
+            const isAuthOpen = !document.getElementById('authModal').classList.contains('hidden');
+            if (isSettingsOpen || isAuthOpen) {
+                if (e.key === 'Escape' && isAuthOpen) closeAuthModal();
+                return;
+            }
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+
+            if (e.key >= '0' && e.key <= '9') {
+                pressPin(e.key);
+            } else if (e.key === 'Backspace') {
+                backspacePin();
+            } else if (e.key === 'Escape') {
+                if (!document.getElementById('resultModal').classList.contains('hidden')) {
+                    dismissResultModal();
+                } else {
+                    clearPin();
+                }
+            }
+        });
+
+        /* =========================================================
+           설정 진입 비밀번호 모달
+        ========================================================= */
+        function openSettingsAuthModal() {
+            document.getElementById('authPasswordInput').value = '';
+            document.getElementById('authErrorMsg').textContent = '';
+            document.getElementById('authModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('authPasswordInput').focus(), 50);
+        }
+
+        function closeAuthModal() {
+            document.getElementById('authModal').classList.add('hidden');
+        }
+
+        function appendAuthDigit(d) {
+            const input = document.getElementById('authPasswordInput');
+            if (input.value.length < 8) {
+                playSound('key');
+                input.value += d;
+                document.getElementById('authErrorMsg').textContent = '';
+            }
+        }
+
+        function backspaceAuthInput() {
+            const input = document.getElementById('authPasswordInput');
+            input.value = input.value.slice(0, -1);
+            document.getElementById('authErrorMsg').textContent = '';
+        }
+
+        function clearAuthInput() {
+            document.getElementById('authPasswordInput').value = '';
+            document.getElementById('authErrorMsg').textContent = '';
+        }
+
+        function submitAuthPassword(e) {
+            e.preventDefault();
+            const val = document.getElementById('authPasswordInput').value;
+            if (val === adminPassword) {
+                closeAuthModal();
+                openSettingsView();
+            } else {
+                playSound('error');
+                document.getElementById('authErrorMsg').textContent = '비밀번호가 일치하지 않습니다.';
+                const card = document.getElementById('authModalCard');
+                card.classList.remove('animate-shake');
+                void card.offsetWidth;
+                card.classList.add('animate-shake');
+                document.getElementById('authPasswordInput').value = '';
+            }
+        }
+
+        /* =========================================================
+           설정 화면 뷰 전환 & 탭 관리
+        ========================================================= */
+        function openSettingsView() {
+            document.getElementById('settingsView').classList.remove('hidden');
+            switchSettingsTab('attendance');
+        }
+
+        function closeSettingsView() {
+            document.getElementById('settingsView').classList.add('hidden');
+            renderKioskSummaryAndLogs();
+        }
+
+        function switchSettingsTab(tab) {
+            const panels = {
+                attendance: 'panelAttendance',
+                students: 'panelStudents',
+                password: 'panelPassword',
+                backup: 'panelBackup'
+            };
+            const btns = {
+                attendance: 'tabBtnAttendance',
+                students: 'tabBtnStudents',
+                password: 'tabBtnPassword',
+                backup: 'tabBtnBackup'
+            };
+
+            Object.keys(panels).forEach(k => {
+                document.getElementById(panels[k]).classList.toggle('hidden', k !== tab);
+                const btn = document.getElementById(btns[k]);
+                if (k === tab) {
+                    btn.className = 'settings-tab shrink-0 px-4 py-3 text-sm font-bold border-b-2 border-indigo-600 text-indigo-600 flex items-center gap-2 transition-colors';
+                } else {
+                    btn.className = 'settings-tab shrink-0 px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition-colors';
+                }
+            });
+
+            if (tab === 'attendance') {
+                document.getElementById('statusDatePicker').value = statusDate;
+                renderAttendanceTab();
+            } else if (tab === 'students') {
+                renderStudentsTab();
+            } else if (tab === 'password') {
+                document.getElementById('passwordChangeForm').reset();
+            }
+        }
+
+        /* =========================================================
+           탭 1: [출결 명단]
+        ========================================================= */
+        function shiftStatusDate(offset) {
+            const d = new Date(statusDate + 'T00:00:00');
+            d.setDate(d.getDate() + offset);
+            statusDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            document.getElementById('statusDatePicker').value = statusDate;
+            renderAttendanceTab();
+        }
+
+        function goTodayStatusDate() {
+            statusDate = getTodayStr();
+            document.getElementById('statusDatePicker').value = statusDate;
+            renderAttendanceTab();
+        }
+
+        function renderAttendanceTab() {
+            const dayRec = attendance[statusDate] || {};
+            const q = document.getElementById('statusSearchInput').value.trim().toLowerCase();
+
+            let inCnt = 0, outCnt = 0, noneCnt = 0;
+            students.forEach(s => {
+                const r = dayRec[s.code];
+                if (r && r.checkOut) outCnt++;
+                else if (r && r.checkIn) inCnt++;
+                else noneCnt++;
+            });
+
+            document.getElementById('statTotal').textContent = students.length;
+            document.getElementById('statIn').textContent = inCnt;
+            document.getElementById('statOut').textContent = outCnt;
+            document.getElementById('statNone').textContent = noneCnt;
+
+            const filtered = students.filter(s =>
+                s.name.toLowerCase().includes(q) ||
+                s.code.includes(q) ||
+                s.group.toLowerCase().includes(q)
+            );
+
+            const tbody = document.getElementById('attendanceTableBody');
+            const empty = document.getElementById('attendanceEmpty');
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '';
+                empty.classList.remove('hidden');
+                return;
+            }
+            empty.classList.add('hidden');
+
+            tbody.innerHTML = filtered.map(s => {
+                const r = dayRec[s.code] || {};
+                let badge = '<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-500">미등원</span>';
+                if (r.checkOut) {
+                    badge = '<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">하원 완료</span>';
+                } else if (r.checkIn) {
+                    badge = '<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700">등원중</span>';
+                }
+                return `
+                    <tr class="hover:bg-slate-50 transition-colors">
+                        <td class="py-3.5 px-4 sm:px-6 font-black text-indigo-600 tabular-nums">${s.code}</td>
+                        <td class="py-3.5 px-4 font-bold text-slate-900">${escapeHtml(s.name)}</td>
+                        <td class="py-3.5 px-4 text-slate-600">${escapeHtml(s.group)}</td>
+                        <td class="py-3.5 px-4 text-center font-semibold text-blue-600 tabular-nums">${r.checkIn || '-'}</td>
+                        <td class="py-3.5 px-4 text-center font-semibold text-emerald-600 tabular-nums">${r.checkOut || '-'}</td>
+                        <td class="py-3.5 px-4 text-center">${badge}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function exportAttendanceCsv() {
+            const dayRec = attendance[statusDate] || {};
+            // UTF-8 BOM 포함 (엑셀 한글 깨짐 방지)
+            let csv = '\uFEFF날짜,학생번호,이름,소속/반,등원시간,하원시간,상태,보호자연락처\n';
+            students.forEach(s => {
+                const r = dayRec[s.code] || {};
+                const status = r.checkOut ? '하원 완료' : (r.checkIn ? '등원중' : '미등원');
+                csv += `${statusDate},"${s.code}","${s.name}","${s.group}","${r.checkIn || ''}","${r.checkOut || ''}","${status}","${s.phone || ''}"\n`;
+            });
+            downloadFile(csv, `출결명단_${statusDate}.csv`, 'text/csv;charset=utf-8;');
+            showToast(`${statusDate} 출결 명단 CSV를 다운로드했습니다.`);
+        }
+
+        /* =========================================================
+           탭 2: [학생 관리]
+        ========================================================= */
+        function generateRandomCode(inputId) {
+            let code = '';
+            let tries = 0;
+            do {
+                code = String(Math.floor(1000 + Math.random() * 9000));
+                tries++;
+            } while (students.some(s => s.code === code) && tries < 200);
+            document.getElementById(inputId).value = code;
+        }
+
+        function handleRegisterStudent(e) {
+            e.preventDefault();
+            const code = document.getElementById('regCode').value.trim();
+            const name = document.getElementById('regName').value.trim();
+            const group = document.getElementById('regGroup').value.trim();
+            const phone = document.getElementById('regPhone').value.trim();
+
+            if (!/^\d{4}$/.test(code)) {
+                showToast('학생 번호는 4자리 숫자여야 합니다.', true);
+                return;
+            }
+            if (students.some(s => s.code === code)) {
+                showToast(`이미 등록된 번호(${code})입니다.`, true);
+                return;
+            }
+
+            students.push({ code, name, group, phone });
+            students.sort((a, b) => a.code.localeCompare(b.code));
+            saveStudents();
+            document.getElementById('registerForm').reset();
+            renderStudentsTab();
+            showToast(`${name}(${code}) 학생이 등록되었습니다.`);
+        }
+
+        function renderStudentsTab() {
+            const q = document.getElementById('studentSearchInput').value.trim().toLowerCase();
+            document.getElementById('studentTotalCount').textContent = students.length;
+
+            const filtered = students.filter(s =>
+                s.name.toLowerCase().includes(q) ||
+                s.code.includes(q) ||
+                s.group.toLowerCase().includes(q)
+            );
+
+            const tbody = document.getElementById('studentsTableBody');
+            tbody.innerHTML = filtered.map(s => `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="py-3 px-4 sm:px-6 font-black text-indigo-600 tabular-nums">${s.code}</td>
+                    <td class="py-3 px-4 font-bold text-slate-900">${escapeHtml(s.name)}</td>
+                    <td class="py-3 px-4 text-slate-600">${escapeHtml(s.group)}</td>
+                    <td class="py-3 px-4 text-slate-500">${escapeHtml(s.phone || '-')}</td>
+                    <td class="py-3 px-4 text-center">
+                        <div class="flex items-center justify-center gap-1">
+                            <button onclick="openEditStudentModal('${s.code}')" title="수정" class="w-8 h-8 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                            <button onclick="confirmDeleteStudent('${s.code}', '${escapeHtml(s.name)}')" title="삭제" class="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function openEditStudentModal(code) {
+            const s = students.find(item => item.code === code);
+            if (!s) return;
+            document.getElementById('editOriginalCode').value = s.code;
+            document.getElementById('editCode').value = s.code;
+            document.getElementById('editName').value = s.name;
+            document.getElementById('editGroup').value = s.group;
+            document.getElementById('editPhone').value = s.phone || '';
+            document.getElementById('editStudentModal').classList.remove('hidden');
+        }
+
+        function closeEditStudentModal() {
+            document.getElementById('editStudentModal').classList.add('hidden');
+        }
+
+        function handleUpdateStudent(e) {
+            e.preventDefault();
+            const oldCode = document.getElementById('editOriginalCode').value;
+            const newCode = document.getElementById('editCode').value.trim();
+            const name = document.getElementById('editName').value.trim();
+            const group = document.getElementById('editGroup').value.trim();
+            const phone = document.getElementById('editPhone').value.trim();
+
+            if (!/^\d{4}$/.test(newCode)) {
+                showToast('학생 번호는 4자리 숫자여야 합니다.', true);
+                return;
+            }
+            if (newCode !== oldCode && students.some(s => s.code === newCode)) {
+                showToast(`이미 사용 중인 번호(${newCode})입니다.`, true);
+                return;
+            }
+
+            const idx = students.findIndex(s => s.code === oldCode);
+            if (idx !== -1) {
+                students[idx] = { code: newCode, name, group, phone };
+                students.sort((a, b) => a.code.localeCompare(b.code));
+                saveStudents();
+                closeEditStudentModal();
+                renderStudentsTab();
+                showToast('학생 정보가 수정되었습니다.');
+            }
+        }
+
+        function confirmDeleteStudent(code, name) {
+            openConfirmModal(
+                '학생 삭제',
+                `'${name}(${code})' 학생을 명단에서 삭제하시겠습니까?`,
+                () => {
+                    students = students.filter(s => s.code !== code);
+                    saveStudents();
+                    renderStudentsTab();
+                    showToast('학생이 삭제되었습니다.');
+                }
+            );
+        }
+
+        /* =========================================================
+           탭 3: [비밀번호 변경]
+        ========================================================= */
+        function handleChangePassword(e) {
+            e.preventDefault();
+            const cur = document.getElementById('pwCurrent').value;
+            const nw = document.getElementById('pwNew').value;
+            const cf = document.getElementById('pwConfirm').value;
+
+            if (cur !== adminPassword) {
+                showToast('현재 비밀번호가 올바르지 않습니다.', true);
+                return;
+            }
+            if (nw.length < 4 || nw.length > 8) {
+                showToast('새 비밀번호는 4~8자리로 입력해 주세요.', true);
+                return;
+            }
+            if (nw !== cf) {
+                showToast('새 비밀번호와 확인 입력이 일치하지 않습니다.', true);
+                return;
+            }
+
+            adminPassword = nw;
+            localStorage.setItem(KEYS.PASSWORD, adminPassword);
+            document.getElementById('passwordChangeForm').reset();
+            showToast('설정 비밀번호가 변경되었습니다.');
+        }
+
+        /* =========================================================
+           탭 4: [백업 / 초기화]
+        ========================================================= */
+        function exportBackupJson() {
+            const payload = {
+                students,
+                attendance,
+                recentLogs,
+                exportedAt: new Date().toISOString()
+            };
+            downloadFile(JSON.stringify(payload, null, 2), `출결키오스크_백업_${getTodayStr()}.json`, 'application/json');
+            showToast('JSON 백업 파일을 다운로드했습니다.');
+        }
+
+        function importBackupJson(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const data = JSON.parse(ev.target.result);
+                    if (!Array.isArray(data.students)) {
+                        showToast('올바른 백업 파일 형식이 아닙니다.', true);
+                        return;
+                    }
+                    students = data.students;
+                    attendance = data.attendance || {};
+                    recentLogs = data.recentLogs || [];
+                    saveStudents();
+                    saveAttendance();
+                    saveLogs();
+                    renderKioskSummaryAndLogs();
+                    showToast('백업 데이터를 성공적으로 복원했습니다.');
+                } catch (err) {
+                    showToast('파일을 읽는 중 오류가 발생했습니다.', true);
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        }
+
+        function confirmResetToday() {
+            const today = getTodayStr();
+            openConfirmModal(
+                '오늘 출결 기록 초기화',
+                `오늘(${today})의 모든 등하원 기록을 삭제하시겠습니까? 학생 명단은 유지됩니다.`,
+                () => {
+                    delete attendance[today];
+                    recentLogs = recentLogs.filter(l => l.date !== today);
+                    saveAttendance();
+                    saveLogs();
+                    renderKioskSummaryAndLogs();
+                    showToast('오늘 출결 기록이 초기화되었습니다.');
+                }
+            );
+        }
+
+        function confirmResetAll() {
+            openConfirmModal(
+                '전체 데이터 초기화',
+                '모든 학생 명단과 출결 기록이 삭제되고 기본 샘플 학생(1001~1005)으로 초기화됩니다. 계속하시겠습니까?',
+                () => {
+                    students = [...DEFAULT_STUDENTS];
+                    attendance = {};
+                    recentLogs = [];
+                    saveStudents();
+                    saveAttendance();
+                    saveLogs();
+                    renderKioskSummaryAndLogs();
+                    showToast('전체 데이터가 초기화되었습니다.');
+                }
+            );
+        }
+
+        /* =========================================================
+           공통 확인 모달
+        ========================================================= */
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirmTitle').textContent = title;
+            document.getElementById('confirmMessage').textContent = message;
+            confirmCallback = onConfirm;
+            document.getElementById('confirmModal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirmModal').classList.add('hidden');
+            confirmCallback = null;
+        }
+
+        document.getElementById('confirmExecuteBtn').addEventListener('click', () => {
+            if (confirmCallback) confirmCallback();
+            closeConfirmModal();
+        });
+
+        /* =========================================================
+           초기화
+        ========================================================= */
+        window.addEventListener('DOMContentLoaded', () => {
+            loadAllData();
+            updateClock();
+            setInterval(updateClock, 1000);
+
+            document.getElementById('statusDatePicker').addEventListener('change', (e) => {
+                if (e.target.value) {
+                    statusDate = e.target.value;
+                    renderAttendanceTab();
+                }
+            });
+
+            renderKioskSummaryAndLogs();
+        });
+    </script>
+</body>
+</html>
